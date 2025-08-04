@@ -1,0 +1,54 @@
+<script lang="ts">
+	import { useSvelteFlow, type NodeProps } from '@xyflow/svelte';
+	import LoadShowImage from '../LoadShowImage.svelte';
+	import SourceHandle from '../handles/SourceHandle.svelte';
+	import { spacetimeState } from '$lib/spacetime-service.svelte';
+	import TargetHandle from '../handles/TargetHandle.svelte';
+
+	let { id, data }: NodeProps = $props();
+    
+</script>
+
+<div class="prompt-node-container">
+	<label for="prompt-input" class="prompt-label">Image</label>
+    <img
+			src={data.computed}
+			alt="Loaded"
+			style="max-width: 300px; max-height: auto;"
+		/>
+	
+</div>
+<SourceHandle id="output=image&{id}" title="Output" />
+<TargetHandle id="input=image&{id}" title="Input" />
+
+<style>
+	.prompt-node-container {
+		min-width: 340px;
+		display: flex;
+		align-items: flex-start;
+		flex-direction: column;
+		border-radius: 1rem;
+		border: 4px solid #8fbaff;
+		background: linear-gradient(135deg, #eff6ff 0%, #fff 50%, #f1f5f9 100%);
+		padding: 1.25rem;
+		background-color: #f3f4f6;
+		gap: 0.75rem;
+		transition:
+			border-color 0.2s,
+			box-shadow 0.2s,
+			height 0.2s;
+		overflow: visible;
+	}
+	.prompt-node-container:focus-within {
+		border-color: #2563eb;
+		box-shadow:
+			0 0 0 4px #93c5fd33,
+			0 4px 16px rgba(30, 64, 175, 0.08);
+	}
+	.prompt-label {
+		font-size: 0.95rem;
+		font-weight: 600;
+		letter-spacing: 0.03em;
+		color: #1d4ed8;
+	}
+</style>

@@ -1,0 +1,3 @@
+async def status_endpoint(job_id: str) -> fastapi.responses.StreamingResponse:
+    result = check_task_status(job_id)
+    return result_to_streaming_response(result)

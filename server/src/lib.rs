@@ -1,4 +1,7 @@
-use spacetimedb::{reducer, table, Identity, ReducerContext, Table, Timestamp};
+use spacetimedb::{Identity, ReducerContext, Table, Timestamp, reducer, table};
+
+pub mod edge;
+pub mod node;
 
 #[table(name = user, public)]
 pub struct User {
@@ -13,7 +16,21 @@ pub struct Message {
     sender: Identity,
     sent: Timestamp,
     text: String,
+
+    board_id: String, // for filtering on board
 }
+
+#[table(name = board, public)]
+pub struct Board {
+    #[primary_key]
+    name: String,
+    messages: Vec<Message>,
+    users: Vec<Identity>,
+}
+
+// TODO
+// #[reducer]
+// pub fn delete_nodes_and_edges
 
 #[reducer]
 pub fn set_name(ctx: &ReducerContext, name: String) -> Result<(), String> {
@@ -38,13 +55,14 @@ fn validate_name(name: String) -> Result<String, String> {
 }
 
 #[reducer]
-pub fn send_message(ctx: &ReducerContext, text: String) -> Result<(), String> {
+pub fn send_message(ctx: &ReducerContext, text: String, board_id: String) -> Result<(), String> {
     let validated_text = validate_message(text)?;
     log::info!("Sending message: {}", validated_text);
     ctx.db.message().insert(Message {
         sender: ctx.sender,
         sent: ctx.timestamp,
         text: validated_text,
+        board_id: board_id,
     });
     Ok(())
 }

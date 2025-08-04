@@ -1,0 +1,28 @@
+diff --git a/requirements.txt b/requirements.txt
+index d9f1e4d..1390361 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,6 +1,3 @@
+---extra-index-url https://mirrors.cloud.tencent.com/pypi/simple/
+---extra-index-url https://mirrors.aliyun.com/pypi/simple
+-
+ # Build Tools
+ ninja==1.11.1.1
+ pybind11==2.13.4
+@@ -14,7 +11,6 @@ huggingface-hub==0.30.2
+ safetensors==0.4.4
+
+ # Scientific Computing
+-numpy==1.24.4
+ scipy==1.14.1
+ einops==0.8.0
+ pandas==2.2.2
+@@ -53,7 +49,7 @@ psutil==6.0.0
+ cupy-cuda12x==13.4.1
+
+ # Blender
+-bpy==4.0
++bpy==4.5.0
+
+ # ONNX Runtime
+ onnxruntime==1.16.3

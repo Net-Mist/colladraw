@@ -1,1 +1,10 @@
 /spacetime_data
+module_bindings
+*.svg
+*.png
+__pycache__
+/uploads
+node_modules
+.quantized_model
+.direnv
+*.safetensors

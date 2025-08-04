@@ -1,0 +1,19 @@
+build:
+	cd ../.. && docker build -t colladraw/h3d-2.1 -f runners/Hunyuan3D-2.1/Dockerfile .
+
+run:
+	docker run -it --rm \
+	--device nvidia.com/gpu=all \
+	-v $HOME/.cache/huggingface:/root/.cache/huggingface \
+	-v $HOME/.cache/hy3dgen/tencent/Hunyuan3D-2.1/hunyuan3d-dit-v2-1:/root/.cache/hy3dgen/tencent/Hunyuan3D-2.1/hunyuan3d-dit-v2-1 \
+	-p 0.0.0.0:8002:8000 \
+	--shm-size=20gb colladraw/h3d-2.1 \
+	python runner.py
+
+dev:
+	docker run -it --rm \
+	--device nvidia.com/gpu=all \
+	-v $HOME/.cache/huggingface:/root/.cache/huggingface \
+	-v $HOME/.cache/hy3dgen/tencent/Hunyuan3D-2.1/hunyuan3d-dit-v2-1:/root/.cache/hy3dgen/tencent/Hunyuan3D-2.1/hunyuan3d-dit-v2-1 \
+	-p 0.0.0.0:8003:8000 \
+	--shm-size=20gb colladraw/h3d-2.1

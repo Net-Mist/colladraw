@@ -1,0 +1,13 @@
+
+build:
+    docker build -t colladraw/modelscope:latest .
+
+run:
+    docker run -it --rm \
+    -p 0.0.0.0:8003:8000 \
+    -v $PWD:/workspace \
+    -v /home/siooss/.cache/modelscope:/root/.cache/modelscope \
+    -v /home/siooss/.cache/huggingface:/root/.cache/huggingface \
+    --shm-size=8gb \
+    --device=nvidia.com/gpu=all \
+    colladraw/modelscope:latest
