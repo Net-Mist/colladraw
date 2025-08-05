@@ -20,14 +20,14 @@
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       eachSystem = f: nixpkgs.lib.genAttrs (import systems) (system: f nixpkgs.legacyPackages.${system});
       treefmtEval = eachSystem (pkgs: treefmt-nix.lib.evalModule pkgs ./nix/treefmt.nix);
-      target = "wasm32-unknown-unknown";
-      rust_toolchain =
+      rust_wasm_toolchain =
         with fenix.packages.x86_64-linux;
         combine [
           minimal.cargo
           minimal.rustc
-          targets.${target}.latest.rust-std
+          targets.wasm32-unknown-unknown.latest.rust-std
         ];
+      rust_toolchain = fenix.packages.x86_64-linux.stable.toolchain;
       # diffusers_main = import ./nix/diffusers_main.nix { pkgs = pkgs; };
       packageOverrides = self: super: {
         torchao = self.callPackage ./nix/torchao.nix { };
