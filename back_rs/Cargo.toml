@@ -1,11 +1,11 @@
 [package]
 name = "back_rs"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "time"] }
-axum = { version = "0.7", features = ["multipart", "ws"] }
+axum = { version = "0.8", features = ["multipart", "ws", "macros"] }
 tower = { version = "0.4", features = ["util"] }
 tower-http = { version = "0.5", features = ["cors", "fs"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -17,6 +17,7 @@ reqwest = { version = "0.11", features = ["json", "multipart"] }
 anyhow = "1.0"
 thiserror = "1.0"
 mime_guess = "2.0"
+# todo: remove ?
 futures-util = "0.3"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "sqlite"] }
 bytes = "1.0"
