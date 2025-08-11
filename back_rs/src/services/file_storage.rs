@@ -45,7 +45,7 @@ pub async fn save_file(filename: &str, content: &[u8], upload_dir: &Path) -> Res
 
     let mut file = File::create(&file_path)
         .await
-        .context("Failed to create file")?;
+        .context(format!("Failed to create file {}", file_path.display()))?;
     file.write_all(content)
         .await
         .context("Failed to write file")?;

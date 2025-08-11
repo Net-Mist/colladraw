@@ -17,7 +17,7 @@ reqwest = { version = "0.11", features = ["json", "multipart"] }
 anyhow = "1.0"
 thiserror = "1.0"
 mime_guess = "2.0"
-# todo: remove ?
-futures-util = "0.3"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "sqlite"] }
 bytes = "1.0"
+# todo: remove ?
+futures-util = "0.3"

@@ -1,6 +1,7 @@
 pub mod file_storage;
 pub mod health_check;
 pub mod model_runner;
+pub mod proxy;
 
 use anyhow::{Context, Result};
 use axum::{

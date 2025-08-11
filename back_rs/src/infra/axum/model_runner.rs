@@ -3,7 +3,10 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use axum::{
     Router,
+    body::Body,
     extract::{FromRef, Multipart, State},
+    http::{StatusCode, header},
+    response::Response,
     routing::{get, post},
 };
 use tokio::sync::RwLock;
@@ -49,7 +52,7 @@ pub async fn is_busy(State(state): axum::extract::State<RunnerState>) -> axum::J
 pub async fn serve_fake_kontext_model(
     State(state): axum::extract::State<RunnerState>,
     mut multipart: Multipart,
-) -> Result<bytes::Bytes, AppError> {
+) -> Result<Response, AppError> {
     let mut busy_guard = state.is_busy.write().await;
     if *busy_guard {
         return Err(AppError(anyhow!(
@@ -88,7 +91,13 @@ pub async fn serve_fake_kontext_model(
 
     let mut busy_guard = state.is_busy.write().await;
     *busy_guard = false;
-    Ok(image.unwrap())
+
+    // Build response with appropriate content type
+    let response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(image.unwrap()))?;
+    Ok(response)
 }
 
 pub async fn list_models(
@@ -98,7 +107,7 @@ pub async fn list_models(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::collections::HashMap;
 
     use bytes::Bytes;
@@ -111,7 +120,7 @@ mod tests {
 
     use super::*;
 
-    fn get_state() -> RunnerState {
+    pub fn get_state() -> RunnerState {
         let model_input = HashMap::from([
             ("input_image".to_string(), Image),
             ("input_text".to_string(), Text),
@@ -126,7 +135,7 @@ mod tests {
         }
     }
 
-    fn get_random_image_part() -> multipart::Part {
+    pub fn get_random_image_part() -> multipart::Part {
         multipart::Part::text("random image")
             .file_name("random.png")
             .mime_str("image/png")
@@ -168,10 +177,7 @@ mod tests {
         let router = Router::new().fake_kontext_model_route().with_state(state);
         let port = run_app_random_local_addr(router).await.unwrap();
         let client = reqwest::Client::new();
-        let test_file_part = multipart::Part::text("random image")
-            .file_name("random.png")
-            .mime_str("image/png")
-            .expect("Failed to create multipart part");
+        let test_file_part = get_random_image_part();
         let form = reqwest::multipart::Form::new()
             .text("input_text", "This is a test prompt")
             .part("input_image", test_file_part);

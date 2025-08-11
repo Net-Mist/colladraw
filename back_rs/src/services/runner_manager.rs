@@ -8,6 +8,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at};
 use tracing::{error, warn};
 
+#[derive(Debug, Clone)]
 pub struct RunnerManager {
     client: Client,
     runners: Arc<RwLock<Vec<RunnerStatus>>>,
@@ -177,7 +178,7 @@ mod tests {
             .list_models_route()
             .health_check_route()
             .with_state(state);
-        
+
         run_app_random_local_addr(router).await.unwrap()
     }
 
@@ -187,7 +188,7 @@ mod tests {
             .fake_kontext_model_route()
             .list_models_route()
             .with_state(state);
-        
+
         run_app_random_local_addr(router).await.unwrap()
     }
 

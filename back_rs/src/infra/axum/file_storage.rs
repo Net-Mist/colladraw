@@ -1,6 +1,6 @@
-use crate::domain::{AppError, AppResult};
+use crate::infra::axum::AppError;
 use crate::services::file_storage::{load_file, save_file};
-use anyhow::{Context, Result};
+use anyhow::Context;
 use axum::extract::FromRef;
 use axum::{
     Router,
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use tracing::info;
 
 pub trait FileStorageRoutes: Sized {
-    fn file_storage_routes(self, upload_dir: &Path) -> Result<Self>;
+    fn file_storage_routes(self, upload_dir: &Path) -> anyhow::Result<Self>;
 }
 
 impl<S> FileStorageRoutes for Router<S>
@@ -22,7 +22,7 @@ where
     S: Clone + Send + Sync + 'static,
     PathBuf: FromRef<S>,
 {
-    fn file_storage_routes(self, upload_dir: &Path) -> Result<Self> {
+    fn file_storage_routes(self, upload_dir: &Path) -> anyhow::Result<Self> {
         std::fs::create_dir_all(upload_dir).context("Failed to create upload directory")?;
 
         let router = self
@@ -36,23 +36,26 @@ where
 pub async fn upload_file(
     State(upload_dir): State<PathBuf>,
     mut multipart: Multipart,
-) -> AppResult<String> {
-    while let Some(field) = multipart.next_field().await.map_err(|e| {
-        AppError::Internal(anyhow::anyhow!("Failed to process multipart field: {}", e))
-    })? {
+) -> Result<String, AppError> {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError(anyhow::anyhow!("Failed to process multipart field: {}", e)))?
+    {
         if field.name() == Some("file") {
             let filename = field
                 .file_name()
-                .ok_or_else(|| AppError::Internal(anyhow::anyhow!("File must have a filename")))?
+                .ok_or_else(|| AppError(anyhow::anyhow!("File must have a filename")))?
                 .to_string();
 
             let content_type = field.content_type().unwrap_or("application/octet-stream");
             info!("Received file with content type: {}", content_type);
             info!("Received file with filename: {}", filename);
 
-            let data = field.bytes().await.map_err(|e| {
-                AppError::Internal(anyhow::anyhow!("Failed to read file data: {}", e))
-            })?;
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| AppError(anyhow::anyhow!("Failed to read file data: {}", e)))?;
 
             let unique_filename = save_file(&filename, &data, &upload_dir).await?;
 
@@ -60,7 +63,7 @@ pub async fn upload_file(
         }
     }
 
-    Err(AppError::Internal(anyhow::anyhow!(
+    Err(AppError(anyhow::anyhow!(
         "No file field found in multipart data"
     )))
 }
@@ -68,7 +71,7 @@ pub async fn upload_file(
 pub async fn serve_file(
     axum::extract::Path(filename): axum::extract::Path<String>,
     State(upload_dir): State<PathBuf>,
-) -> AppResult<Response> {
+) -> Result<Response, AppError> {
     let file_path = upload_dir.join(&filename);
 
     // Read the file content
@@ -84,13 +87,13 @@ pub async fn serve_file(
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
         .body(Body::from(content))
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("Failed to build response: {}", e)))?;
+        .map_err(|e| AppError(anyhow::anyhow!("Failed to build response: {}", e)))?;
 
     Ok(response)
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::infra::axum::run_app_random_local_addr;
     use axum::Router;
@@ -100,15 +103,19 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    #[tokio::test]
-    async fn test_file_storage() {
-        // Create a temporary folder
+    pub fn create_tmp_dir() -> PathBuf {
         let tmp_dir = env::temp_dir();
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let upload_dir = tmp_dir.join(format!("test_upload_{unique}"));
+        tmp_dir.join(format!("test_upload_{unique}"))
+    }
+
+    #[tokio::test]
+    async fn test_file_storage() {
+        // Create a temporary folder
+        let upload_dir = create_tmp_dir();
         fs::create_dir(&upload_dir).expect("Failed to create temporary directory");
 
         let router = Router::new()
