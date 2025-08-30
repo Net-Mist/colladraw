@@ -1,11 +1,17 @@
 use axum::Router;
 use axum::extract::FromRef;
 use back_rs::infra::axum::build_app;
+use back_rs::infra::axum::client_state_sync::{ClientStateSyncRoute, ClientsState};
 use back_rs::infra::axum::file_storage::FileStorageRoutes;
 use back_rs::infra::axum::health_check::HealthCheckRoutes;
 use back_rs::infra::axum::proxy::{ProxyRoute, ProxyState};
+use back_rs::infra::axum::user::{UserRoutes, UserState};
+use back_rs::infra::sqlx::{create_connection_pool, create_tables};
 use back_rs::services::runner_manager::RunnerManager;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{RwLock, broadcast};
 use tracing::{Level, info};
 
 use anyhow::Result;
@@ -15,8 +21,13 @@ pub struct AppState {
     // for the file_storage service
     pub upload_dir: PathBuf,
 
+    // for the client state sync
+    pub tx: Arc<RwLock<HashMap<i64, broadcast::Sender<String>>>>,
+
     // mutable state of the runners
     pub runner_manager: RunnerManager,
+
+    pub db_connection_pool: sqlx::Pool<sqlx::Sqlite>,
 }
 
 impl FromRef<AppState> for PathBuf {
@@ -34,17 +45,40 @@ impl FromRef<AppState> for ProxyState {
     }
 }
 
+impl FromRef<AppState> for ClientsState {
+    fn from_ref(app_state: &AppState) -> ClientsState {
+        ClientsState {
+            tx: app_state.tx.clone(),
+            db_connection_pool: app_state.db_connection_pool.clone(),
+        }
+    }
+}
+
+impl FromRef<AppState> for UserState {
+    fn from_ref(app_state: &AppState) -> UserState {
+        UserState {
+            db_connection_pool: app_state.db_connection_pool.clone(),
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
     info!("Starting Colladraw Rust Backend");
 
+    info!("Initializing DB");
+    let pool = create_connection_pool(&PathBuf::from("db.sqlite")).await?;
+    create_tables(&pool).await?;
+
     let app_state = AppState {
         upload_dir: PathBuf::from("uploads"),
+        tx: Arc::new(RwLock::new(HashMap::new())),
         runner_manager: RunnerManager::new(vec![
-            "http://seb_us.animaj.local:8000".to_string(),
-            // "http://localhost:8000".to_string(),
+            // "http://seb_us.animaj.local:8000".to_string(),
+            "http://localhost:8000".to_string(),
         ]),
+        db_connection_pool: pool,
     };
 
     // Start the health checker
@@ -53,29 +87,11 @@ async fn main() -> Result<()> {
 
     let router = Router::new()
         .health_check_route()
+        .client_state_sync_route()
         .file_storage_routes(&app_state.upload_dir)?
         .proxy_route()
+        .user_routes()
         .with_state(app_state);
-
-    // Initialize WebSocket state
-    // let ws_state = WebSocketState::new();
-
-    // // Build the application router
-    //     // WebSocket endpoint for state synchronization (separate router with its own state)
-    //     .merge(
-    //         Router::new()
-    //             .route("/ws", get(websocket_handler))
-    //             .with_state(ws_state),
-    //     )
-    //     // CORS layer
-    //     .layer(
-    //         ServiceBuilder::new().layer(
-    //             CorsLayer::new()
-    //                 .allow_origin(Any)
-    //                 .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
-    //                 .allow_headers(Any),
-    //         ),
-    //     );
 
     let service = build_app(router, "0.0.0.0:8001").await?;
     service.await.expect("Failed to start server");
