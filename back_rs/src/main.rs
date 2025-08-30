@@ -1,5 +1,5 @@
-use axum::extract::FromRef;
 use axum::Router;
+use axum::extract::FromRef;
 use back_rs::infra::axum::build_app;
 use back_rs::infra::axum::file_storage::FileStorageRoutes;
 use back_rs::infra::axum::health_check::HealthCheckRoutes;

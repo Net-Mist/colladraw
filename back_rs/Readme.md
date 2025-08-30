@@ -20,3 +20,10 @@ This backend will also be responsible to ping the runners to check that they sta
 - Async stack: Tokio
 - Web framework: Axum
 - Database framework : SQLx (to get Compile-time verification without an ORM)
+
+### Implementation details
+
+#### SQLx
+
+- sqlx-cli is required to generate the file to work offline `cargo install sqlx-cli`
+- `cargo sqlx prepare` to generate the file to work offline

@@ -1,7 +1,9 @@
+pub mod client_state_sync;
 pub mod file_storage;
 pub mod health_check;
 pub mod model_runner;
 pub mod proxy;
+pub mod user;
 
 use anyhow::{Context, Result};
 use axum::{

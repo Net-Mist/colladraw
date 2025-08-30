@@ -95,6 +95,7 @@
         ];
         shellHook = ''
           export LOG_LEVEL=info
+          export DATABASE_URL=sqlite://test_db.sqlite
         '';
       };
     };

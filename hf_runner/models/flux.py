@@ -366,7 +366,7 @@ class FluxBuilder:
 
         # device_map = "balanced" if self.quantize_8b_bb or self.quantize_8b else None
         device_map = None
-        pipe = FluxKontextPipeline.from_pretrained(
+        pipe: FluxKontextPipeline = FluxKontextPipeline.from_pretrained(
             base_model,
             vae=vae,
             text_encoder=text_encoder,

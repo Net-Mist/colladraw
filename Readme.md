@@ -37,7 +37,9 @@ And yes, I know that Sveltflow doesn't recommand to have a fully reactive `nodes
 Runners are the backend services that will run the models.
 
 They need to implement:
-- A `/health` endpoint to check if the service is running
+
+- A `/health` endpoint to check if the service is running.
+- A `/busy` endpoint to check if the service is busy. Currently, a runner can run only one model at a time.
 - A `/models` endpoint to list the available models. The response is a JSON object of list of `ServingModel` as defined in `colladraw_py/domain.py`.
 - A `/infer/{model_label}` endpoint to run the model. The request body is a `multipart/form-data` with field matching the definition of the model in the `colladraw_py/domain.py` file.
 
