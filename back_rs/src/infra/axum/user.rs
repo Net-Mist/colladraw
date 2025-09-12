@@ -5,6 +5,7 @@ use axum::{
     routing::post,
 };
 use serde::{Deserialize, Serialize};
+use tracing::info;
 
 use crate::infra::{self, axum::AppError};
 
@@ -25,6 +26,7 @@ where
     fn user_routes(self) -> Self {
         self.route("/user/create", post(create_user))
             .route("/user/login", post(login_user))
+            .route("/user/login_or_create", post(login_or_create_user))
     }
 }
 
@@ -54,9 +56,27 @@ pub async fn login_user(
     State(user_state): State<UserState>,
     Json(payload): Json<LoginUser>,
 ) -> Result<String, AppError> {
+    info!("calling login_user with name: {}", payload.name);
     match infra::sqlx::get_user_id(&user_state.db_connection_pool, &payload.name).await {
         Ok(user_id) => Ok(user_id.to_string()),
         Err(e) => Err(AppError::from(anyhow!("Failed to login user: {}", e))),
+    }
+}
+
+pub async fn login_or_create_user(
+    State(user_state): State<UserState>,
+    Json(payload): Json<LoginUser>,
+) -> Result<String, AppError> {
+    info!("calling login_or_create_user with name: {}", payload.name);
+
+    match infra::sqlx::get_user_id(&user_state.db_connection_pool, &payload.name).await {
+        Ok(user_id) => Ok(user_id.to_string()),
+        Err(_) => {
+            match infra::sqlx::create_user(&user_state.db_connection_pool, &payload.name).await {
+                Ok(user_id) => Ok(user_id.to_string()),
+                Err(e) => Err(AppError::from(anyhow!("Failed to create user: {}", e))),
+            }
+        }
     }
 }
 

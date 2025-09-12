@@ -7,7 +7,7 @@ A collaborative tool to draw anything, thanks to AI.
 The main development environemnt is managed by Nix. You can start it with
 
 ```sh
-NIXPKGS_ALLOW_UNFREE=1 nix develop --impure
+nix develop --impure
 ```
 
 At some point, I will write a dockerfile.

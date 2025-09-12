@@ -2,13 +2,13 @@
 	import { useSvelteFlow, type NodeProps } from '@xyflow/svelte';
 	import LoadShowImage from '../LoadShowImage.svelte';
 	import SourceHandle from '../handles/SourceHandle.svelte';
-	import { spacetimeState } from '$lib/spacetime-service.svelte';
+	import { freezeNodeData } from '$lib/backend-service.svelte';
 
 	let { id, data }: NodeProps = $props();
 	let { updateNodeData } = useSvelteFlow();
 	let freeze = (value: any) => {
 		updateNodeData(id, { computed: value, frozen: true });
-		spacetimeState.dbConnection?.reducers.freezeNodeData(id, value);
+		freezeNodeData(id, value);
 	}
 	let containerEl: HTMLDivElement;
 </script>

@@ -37,7 +37,7 @@ where
     ProxyState: FromRef<S>,
 {
     fn proxy_route(self) -> Self {
-        self.route("/infer/{model_name}", post(proxy_infer))
+        self.route("/proxy/{model_name}", post(proxy_infer))
     }
 }
 

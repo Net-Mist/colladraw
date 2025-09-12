@@ -17,18 +17,22 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use futures_util::stream::SplitStream;
 use futures_util::{sink::SinkExt, stream::StreamExt};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tokio::sync::broadcast::Sender;
 use tokio::sync::{RwLock, broadcast};
 use tracing::{error, info, warn};
 
 use crate::domain::{
-    ClientMessage, ConnectPayload, DataChanged, Reducer, ServerMessage, ServerMessagesBatch,
-    UpdateType, User,
+    ClientMessage, ConnectPayload, CreateNewConnectedNodePayload, DataChanged, DeleteNodePayload,
+    Edge, FreezeNodeDataPayload, MoveNodePayload, Node, Reducer, ServerMessage,
+    ServerMessagesBatch, UpdateNodeValuePayload, UpdateType, User,
 };
 use crate::infra::sqlx::{
-    create_or_get_board, get_edge_from_board, get_node_from_board, get_user_from_board,
-    get_user_name, set_user_online_status,
+    create_edge, create_new_connected_node, create_node, create_or_get_board, delete_node,
+    freeze_node_data, get_edge_from_board, get_node, get_node_from_board, get_user_from_board,
+    get_user_name, move_node, set_user_online_status, update_node_value,
 };
 
 #[derive(Debug, Clone)]
@@ -61,7 +65,7 @@ pub async fn websocket_handler(
 
 async fn wrapped_handle_socket(socket: WebSocket, clients_state: ClientsState) {
     if let Err(e) = handle_socket(socket, clients_state).await {
-        error!("Error in websocket handling: {}", e);
+        error!("Error in websocket handling: {:#}", e);
     }
 }
 
@@ -69,11 +73,15 @@ async fn wrapped_handle_socket(socket: WebSocket, clients_state: ClientsState) {
 // connected client / user, for which we will spawn two independent tasks (for
 // receiving / sending messages).
 async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result<()> {
+    info!("Client connected");
+
     let (mut sender, mut receiver) = socket.split();
 
     // wait for the first message to get the client ID and board ID
     // The first message should be a Connect action
-    let (client_id, board_name) = get_client_id_and_board_name(&mut receiver).await?;
+    let (client_id, board_name) = get_client_id_and_board_name(&mut receiver)
+        .await
+        .context("Failed to get client ID and board name")?;
     info!("Client connected: {} for board {}", client_id, board_name);
     // get or create the board
     let board_id = create_or_get_board(&clients_state.db_connection_pool, &board_name)
@@ -103,17 +111,17 @@ async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Node,
-                        payload: serde_json::to_value(nodes)?,
+                        payload: serialize_vec_inside(nodes)?,
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Edge,
-                        payload: serde_json::to_value(edges)?,
+                        payload: serialize_vec_inside(edges)?,
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::User,
-                        payload: serde_json::to_value(users)?,
+                        payload: serialize_vec_inside(users)?,
                     },
                 ],
             },
@@ -124,11 +132,11 @@ async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result
     let server_message = ServerMessage {
         update_type: UpdateType::New,
         data_changed: DataChanged::User,
-        payload: serde_json::to_value(User {
+        payload: vec![serde_json::to_value(User {
             id: client_id,
             name: get_user_name(&clients_state.db_connection_pool, client_id).await?,
             online: true,
-        })?,
+        })?],
     };
 
     let _ = clients_state
@@ -155,34 +163,38 @@ async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result
     // messages over the websocket to our client.
     let mut send_task = tokio::spawn(async move {
         while let Ok(msg) = rx.recv().await {
-            // In any websocket error, break loop.
             if sender.send(Message::text(msg)).await.is_err() {
                 break;
             }
         }
     });
 
-    // Clone things we want to pass (move) to the receiving task.
-    // let tx = state.tx.clone();
-    // let name = username.clone();
-
     // Spawn a task that takes messages from the websocket,
     // update the DB and send modification to all clients
+    let c_state = clients_state.clone();
     let mut recv_task = tokio::spawn(async move {
         while let Some(Ok(Message::Text(text))) = receiver.next().await {
             if let Ok(client_message) = serde_json::from_str::<ClientMessage>(&text) {
                 // Process the client message
-                match client_message.reducer {
-                    Reducer::Connect => {
-                        // This should not happen, as we already processed the Connect action
-                        warn!(
-                            "Received unexpected Connect action from client. Payload {}",
-                            client_message.payload
-                        );
-                    }
-                    Reducer::CreateNode => {
-                        todo!("Handle CreateNode action");
-                    }
+                let broadcast_queue = c_state.tx.read().await;
+                let broadcast_queue = broadcast_queue
+                    .get(&board_id)
+                    .context(format!("No broadcast channel for board {board_id}"));
+                if broadcast_queue.is_err() {
+                    error!("{:#}", broadcast_queue.err().unwrap());
+                    continue;
+                }
+                let broadcast_queue = broadcast_queue.unwrap();
+
+                let r = process_client_message(
+                    client_message,
+                    board_id,
+                    broadcast_queue,
+                    &c_state.db_connection_pool,
+                )
+                .await;
+                if r.is_err() {
+                    error!("Failed to process client message: {:#}", r.err().unwrap());
                 }
             } else {
                 error!("Failed to parse client message: {}", text);
@@ -196,15 +208,24 @@ async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result
         _ = &mut recv_task => send_task.abort(),
     };
 
+    // Update DB
+    set_user_online_status(
+        &clients_state.db_connection_pool,
+        client_id,
+        board_id,
+        false,
+    )
+    .await?;
+
     // Send "user left" message (similar to "joined" above).
     let server_message = ServerMessage {
         update_type: UpdateType::Update,
         data_changed: DataChanged::User,
-        payload: serde_json::to_value(User {
+        payload: vec![serde_json::to_value(User {
             id: client_id,
             name: get_user_name(&clients_state.db_connection_pool, client_id).await?,
             online: false,
-        })?,
+        })?],
     };
     let _ = clients_state
         .tx
@@ -217,9 +238,157 @@ async fn handle_socket(socket: WebSocket, clients_state: ClientsState) -> Result
     Ok(())
 }
 
+async fn process_client_message(
+    client_message: ClientMessage,
+    board_id: i64,
+    broadcast_queue: &Sender<String>,
+    db_connection_pool: &sqlx::Pool<sqlx::Sqlite>,
+) -> Result<()> {
+    match client_message.reducer {
+        Reducer::Connect => {
+            // This should not happen, as we already processed the Connect action
+            warn!(
+                "Received unexpected Connect action from client. Payload {}",
+                client_message.payload
+            );
+            return Err(anyhow::anyhow!("Unexpected Connect action"));
+        }
+        Reducer::CreateNode => {
+            let payload = serde_json::from_value::<Node>(client_message.payload)
+                .context("Failed to parse Node")?;
+            // update the DB
+            create_node(db_connection_pool, &payload, board_id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::New,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(payload)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::CreateEdge => {
+            let payload = serde_json::from_value::<Edge>(client_message.payload)
+                .context("Failed to parse Edge")?;
+            // update the DB
+            create_edge(db_connection_pool, &payload, board_id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::New,
+                data_changed: DataChanged::Edge,
+                payload: vec![serde_json::to_value(payload)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::MoveNode => {
+            let payload = serde_json::from_value::<MoveNodePayload>(client_message.payload)
+                .context("Failed to parse MoveNodePayload")?;
+            // update the DB
+            move_node(
+                db_connection_pool,
+                &payload.id,
+                payload.position_x,
+                payload.position_y,
+            )
+            .await?;
+            let node = get_node(db_connection_pool, &payload.id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::Update,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(node)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::DeleteNode => {
+            let payload = serde_json::from_value::<DeleteNodePayload>(client_message.payload)
+                .context("Failed to parse DeleteNodePayload")?;
+            // update the DB
+            delete_node(db_connection_pool, &payload.id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::Deleted,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(payload.id)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::FreezeNodeData => {
+            let payload = serde_json::from_value::<FreezeNodeDataPayload>(client_message.payload)
+                .context("Failed to parse FreezeNodeDataPayload")?;
+            // update the DB
+            freeze_node_data(db_connection_pool, &payload.id, &payload.value).await?;
+            let node = get_node(db_connection_pool, &payload.id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::Update,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(node)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::UpdateNodeValue => {
+            let payload = serde_json::from_value::<UpdateNodeValuePayload>(client_message.payload)
+                .context("Failed to parse UpdateNodeValuePayload")?;
+            // update the DB
+            update_node_value(db_connection_pool, &payload.id, &payload.value).await?;
+            let node = get_node(db_connection_pool, &payload.id).await?;
+            // Send update to all other connected client
+            let server_message = ServerMessage {
+                update_type: UpdateType::Update,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(node)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+        Reducer::CreateNewConnectedNode => {
+            let payload =
+                serde_json::from_value::<CreateNewConnectedNodePayload>(client_message.payload)
+                    .context("Failed to parse CreateNewConnectedNodePayload")?;
+            let (new_node, new_edge) = create_new_connected_node(
+                db_connection_pool,
+                payload.source_node_id,
+                payload.source_handle,
+                payload.target_handle,
+                payload.node_type,
+                payload.node_data,
+                payload.uuid,
+            )
+            .await?;
+            let server_message = ServerMessage {
+                update_type: UpdateType::New,
+                data_changed: DataChanged::Node,
+                payload: vec![serde_json::to_value(new_node)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            let server_message = ServerMessage {
+                update_type: UpdateType::New,
+                data_changed: DataChanged::Edge,
+                payload: vec![serde_json::to_value(new_edge)?],
+            };
+            let _ = broadcast_queue.send(serde_json::to_string(&server_message)?);
+
+            Ok(())
+        }
+    }
+}
+
 async fn get_client_id_and_board_name(
     receiver: &mut SplitStream<WebSocket>,
 ) -> Result<(i64, String)> {
+    info!("wait for client id and board name");
     if let Some(Ok(message)) = receiver.next().await {
         match message {
             Message::Text(text) => {
@@ -228,7 +397,7 @@ async fn get_client_id_and_board_name(
                         return Err(anyhow::anyhow!("First message must be a Connect action"));
                     }
                     let payload = serde_json::from_value::<ConnectPayload>(client_message.payload)
-                        .map_err(|e| anyhow::anyhow!("Invalid payload: {}", e))?;
+                        .context("Failed to parse ConnectPayload")?;
                     return Ok((payload.client_id, payload.board_name));
                 } else {
                     return Err(anyhow::anyhow!("Received invalid message: {}", text));
@@ -243,6 +412,14 @@ async fn get_client_id_and_board_name(
         }
     }
     Err(anyhow::anyhow!("Client disconnected before sending ID"))
+}
+
+fn serialize_vec_inside<T: Serialize>(vec: Vec<T>) -> Result<Vec<serde_json::Value>> {
+    let mut result = Vec::with_capacity(vec.len());
+    for item in vec {
+        result.push(serde_json::to_value(item)?);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -325,22 +502,24 @@ mod tests {
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Node,
-                        payload: serde_json::json!([]),
+                        payload: vec![],
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Edge,
-                        payload: serde_json::json!([]),
+                        payload: vec![],
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::User,
-                        payload: serde_json::to_value(vec![User {
-                            id: client_id,
-                            name: client_name.to_string(),
-                            online: true
-                        }])
-                        .unwrap(),
+                        payload: vec![
+                            serde_json::to_value(User {
+                                id: client_id,
+                                name: client_name.to_string(),
+                                online: true
+                            })
+                            .unwrap()
+                        ],
                     }
                 ]
             }
@@ -375,11 +554,11 @@ mod tests {
             ServerMessage {
                 update_type: UpdateType::New,
                 data_changed: DataChanged::User,
-                payload: serde_json::json!({
+                payload: vec![serde_json::json!({
                     "id": client2_id,
                     "name": "Test User2",
                     "online": true
-                }),
+                })],
             }
         );
 
@@ -395,30 +574,31 @@ mod tests {
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Node,
-                        payload: serde_json::json!([]),
+                        payload: vec![],
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::Edge,
-                        payload: serde_json::json!([]),
+                        payload: vec![],
                     },
                     ServerMessage {
                         update_type: UpdateType::New,
                         data_changed: DataChanged::User,
-                        payload: serde_json::to_value(vec![
-                            User {
+                        payload: vec![
+                            serde_json::to_value(User {
                                 id: client_id,
                                 name: client_name.to_string(),
                                 online: true
-                            },
-                            User {
+                            })
+                            .unwrap(),
+                            serde_json::to_value(User {
                                 id: client2_id,
                                 name: client_name2.to_string(),
                                 online: true
-                            }
-                        ])
-                        .unwrap(),
-                    }
+                            })
+                            .unwrap()
+                        ]
+                    },
                 ]
             }
         );
@@ -436,11 +616,11 @@ mod tests {
             ServerMessage {
                 update_type: UpdateType::Update,
                 data_changed: DataChanged::User,
-                payload: serde_json::json!({
+                payload: vec![serde_json::json!({
                     "id": client_id,
                     "name": "Test User",
                     "online": false
-                }),
+                })],
             }
         );
     }

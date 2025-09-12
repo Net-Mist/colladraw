@@ -25,6 +25,7 @@
 	import { spacetimeState } from '$lib/spacetime-service.svelte';
 	import { BACKEND_URL } from '$lib/filestorage-service.svelte';
 	import { get_source_color } from '$lib/handle_id';
+	import { createNewConnectedNode } from '$lib/backend-service.svelte';
 
 	let { id, type, data }: NodeProps = $props();
 	let { inputs, outputs } = nodeTypeToInOut(type);
@@ -81,7 +82,7 @@
 			formData.append(dataName, sourceNode.data.computed);
 		});
 		console.log('Form data prepared for computation:', Array.from(formData.entries()));
-		const response = fetch(BACKEND_URL + `/infer/${type}`, {
+		const response = fetch(BACKEND_URL + `/proxy/${type}`, {
 			method: 'POST',
 			headers: {
 				accept: 'application/json'
@@ -93,18 +94,17 @@
 					throw new Error(`Error during computation: ${res.statusText}`);
 				}
 				console.log('Computation successful, response:', res);
-				return res.json();
+				return res.text();
 			})
 			.then((result) => {
 				console.log('Computation result:', result);
 				if (result.endsWith('.png')) {
-					spacetimeState.dbConnection?.reducers.createNewConnectedNode(
+					createNewConnectedNode(
 						id,
 						`${outputs[0].id}=${outputs[0].type}&${id}`,
 						'input=image',
 						'image_result',
-						BACKEND_URL + result,
-						crypto.randomUUID()
+						result,
 					);
 				}
 			})

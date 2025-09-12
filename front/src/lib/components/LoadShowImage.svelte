@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { BACKEND_URL, upload } from '$lib/filestorage-service.svelte';
+	import { upload } from '$lib/filestorage-service.svelte';
 	let {
 		buttonText = 'Load Image',
 		acceptTypes = 'image/*',
@@ -25,7 +25,7 @@
 				// send the image on the backend and get the URL
 				upload(file).then((url) => {
 					console.log('Image uploaded successfully:', url);
-					imageUrl = BACKEND_URL + url;
+					imageUrl = url;
 					imageLoaded = true;
 				}).catch((error) => {
 					console.error('Error uploading image:', error);

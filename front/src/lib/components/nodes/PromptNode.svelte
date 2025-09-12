@@ -4,13 +4,14 @@
 	import BlueButton from '../bases/BlueButton.svelte';
 	import SourceHandle from '../handles/SourceHandle.svelte';
 	import { spacetimeState } from '$lib/spacetime-service.svelte';
+	import { freezeNodeData, updateNodeValue } from '$lib/backend-service.svelte';
 
 	let { id, data }: NodeProps = $props();
 	let { updateNodeData } = useSvelteFlow();
 	let freeze = (value: any) => {
 		updateNodeData(id, { computed: value, frozen: true });
-		spacetimeState.dbConnection?.reducers.freezeNodeData(id, value);
-	}
+		freezeNodeData(id, value);
+	};
 
 	let textareaEl: HTMLTextAreaElement;
 	let containerEl: HTMLDivElement;
@@ -49,6 +50,9 @@
 			oninput={(evt) => {
 				updateNodeData(id, { computed: evt.target.value });
 				resizeNode();
+			}}
+			onblur={(evt) => {
+				updateNodeValue(id, evt.target.value);
 			}}
 			style="overflow:hidden;"
 		></textarea>

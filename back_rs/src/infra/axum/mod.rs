@@ -1,4 +1,5 @@
 pub mod client_state_sync;
+pub mod cors;
 pub mod file_storage;
 pub mod health_check;
 pub mod model_runner;

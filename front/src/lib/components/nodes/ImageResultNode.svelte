@@ -4,6 +4,7 @@
 	import SourceHandle from '../handles/SourceHandle.svelte';
 	import { spacetimeState } from '$lib/spacetime-service.svelte';
 	import TargetHandle from '../handles/TargetHandle.svelte';
+	import { BACKEND_URL } from '$lib/filestorage-service.svelte';
 
 	let { id, data }: NodeProps = $props();
     
@@ -12,7 +13,7 @@
 <div class="prompt-node-container">
 	<label for="prompt-input" class="prompt-label">Image</label>
     <img
-			src={data.computed}
+			src={BACKEND_URL + data.computed}
 			alt="Loaded"
 			style="max-width: 300px; max-height: auto;"
 		/>

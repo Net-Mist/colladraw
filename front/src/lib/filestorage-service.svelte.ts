@@ -12,7 +12,11 @@ export async function upload(file: File): Promise<string> {
             if (!response.ok) {
                 throw new Error('Failed to upload file');
             }
-            return response.json();
+            // the client return just a string
+            return response.text();
         })
-        .then((data) => data.url);
+        .then((data) => {
+            console.log(data);
+            return BACKEND_URL + "/files/" + data
+        });
 }

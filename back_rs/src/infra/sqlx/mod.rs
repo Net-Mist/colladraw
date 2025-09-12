@@ -5,6 +5,7 @@ use sqlx::sqlite::SqlitePoolOptions;
 use anyhow::Context;
 use anyhow::Result;
 
+use crate::domain::Edge;
 use crate::domain::Node;
 
 pub async fn create_connection_pool(db_path: &Path) -> Result<sqlx::Pool<sqlx::Sqlite>> {
@@ -75,7 +76,7 @@ pub async fn create_tables(pool: &sqlx::Pool<sqlx::Sqlite>) -> Result<()> {
             id INTEGER PRIMARY KEY,
             node_id TEXT NOT NULL UNIQUE,
             node_type TEXT NOT NULL,
-            board_id INTEGER,
+            board_id INTEGER NOT NULL,
             data_type TEXT NOT NULL,
             position_x REAL NOT NULL,
             position_y REAL NOT NULL,
@@ -182,13 +183,16 @@ pub async fn create_node(
     board_id: i64,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO node (node_id, node_type, board_id, data_type, position_x, position_y) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO node (node_id, node_type, board_id, data_type, position_x, position_y, data_frozen, data_computed, computation_in_progress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         node.id,
         node.node_type,
         board_id,
         node.data_type,
         node.position_x,
-        node.position_y
+        node.position_y,
+        node.data_frozen,
+        node.data_computed,
+        node.computation_in_progress,
     )
     .execute(pool)
     .await
@@ -222,6 +226,30 @@ pub async fn move_node(
     Ok(())
 }
 
+pub async fn get_node(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    node_id: &str,
+) -> Result<crate::domain::Node> {
+    let row = sqlx::query!("SELECT * FROM node WHERE node_id = ?", node_id)
+        .fetch_optional(pool)
+        .await
+        .context("Failed to get node")?;
+    if let Some(row) = row {
+        Ok(crate::domain::Node {
+            id: row.node_id,
+            node_type: row.node_type,
+            data_type: row.data_type,
+            position_x: row.position_x,
+            position_y: row.position_y,
+            data_frozen: row.data_frozen,
+            data_computed: row.data_computed.unwrap_or_default(),
+            computation_in_progress: row.computation_in_progress,
+        })
+    } else {
+        Err(anyhow::anyhow!("Node not found"))
+    }
+}
+
 pub async fn freeze_node_data(
     pool: &sqlx::Pool<sqlx::Sqlite>,
     node_id: &str,
@@ -238,6 +266,22 @@ pub async fn freeze_node_data(
     Ok(())
 }
 
+pub async fn update_node_value(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    node_id: &str,
+    data_computed: &str,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE node SET data_computed = ?, computation_in_progress = 0 WHERE node_id = ?",
+        data_computed,
+        node_id
+    )
+    .execute(pool)
+    .await
+    .context("Failed to update node value")?;
+    Ok(())
+}
+
 pub async fn create_new_connected_node(
     pool: &sqlx::Pool<sqlx::Sqlite>,
     source_node_id: String,
@@ -245,8 +289,8 @@ pub async fn create_new_connected_node(
     target_handle: String,
     node_type: String,
     node_data: String,
-    uuid: String,
-) -> Result<()> {
+    uuid: String, // TODO remove, can be generated with rust
+) -> Result<(Node, Edge)> {
     let source_node = sqlx::query!("SELECT * FROM node WHERE node_id = ?", source_node_id)
         .fetch_one(pool)
         .await
@@ -254,50 +298,50 @@ pub async fn create_new_connected_node(
 
     let new_node_id = format!("{node_type}={uuid}");
     let target_handle = format!("{target_handle}&{new_node_id}");
-
     let position_x = source_node.position_x + 500.0;
-    sqlx::query!(
-        "INSERT INTO node (node_id, node_type, board_id, data_type, position_x, position_y, data_frozen, data_computed, computation_in_progress) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0)",
-        new_node_id,
-        node_type,
-        source_node.board_id,
-        "", // should not be needed here, as it is not a processing node
-        position_x,
-        source_node.position_y,
-        node_data
-    ).execute(pool)
-    .await
-    .context("Failed to create new connected node")?;
 
-    let edge_id = format!("{source_node_id}|{new_node_id}");
-    sqlx::query!(
-        "INSERT INTO edge (edge_id, source, target, source_handle, target_handle, data_label, board_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        edge_id,
-        source_node_id,
-        new_node_id,
+    let new_node = Node {
+        id: new_node_id,
+        node_type,
+        data_type: "text".into(),
+        position_x,
+        position_y: source_node.position_y,
+        data_frozen: true,
+        data_computed: node_data,
+        computation_in_progress: false,
+    };
+
+    create_node(pool, &new_node, source_node.board_id.unwrap()).await?;
+    let edge_id = format!("{source_node_id}|{}", &new_node.id);
+
+    let new_edge = Edge {
+        id: edge_id,
+        source: source_node_id,
+        target: new_node.id.clone(),
         source_handle,
         target_handle,
-        "", // data_label not used
-        source_node.board_id
-    ).execute(pool)
-    .await
-    .context("Failed to create edge")?;
+        data_label: "".into(),
+    };
 
-    Ok(())
+    create_edge(pool, &new_edge, source_node.board_id.unwrap()).await?;
+
+    Ok((new_node, new_edge))
 }
 
 pub async fn create_edge(
     pool: &sqlx::Pool<sqlx::Sqlite>,
-    edge: &crate::domain::Edge,
+    edge: &Edge,
+    board_id: i64,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO edge (edge_id, source, target, source_handle, target_handle, data_label) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO edge (edge_id, source, target, source_handle, target_handle, data_label, board_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
         edge.id,
         edge.source,
         edge.target,
         edge.source_handle,
         edge.target_handle,
         edge.data_label,
+        board_id,
     )
     .execute(pool)
     .await
@@ -390,6 +434,15 @@ pub async fn set_user_online_status(
     .execute(pool)
     .await
     .context("Failed to set user online status")?;
+    Ok(())
+}
+
+/// when starting the app, disconnect all users
+pub async fn set_all_user_disconnected(pool: &sqlx::Pool<sqlx::Sqlite>) -> Result<()> {
+    sqlx::query!("UPDATE board_user SET online = ?", false,)
+        .execute(pool)
+        .await
+        .context("Failed to set all users disconnected")?;
     Ok(())
 }
 

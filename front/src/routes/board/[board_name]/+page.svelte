@@ -1,43 +1,44 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
-	import { spacetimeState, dataState, connectToSpacetime } from '$lib/spacetime-service.svelte';
+	import { onMount } from 'svelte';
 
 	import UserSetup from '$lib/components/UserSetup.svelte';
-    import {page} from "$app/state";
+	import { page } from '$app/state';
 
-		import { SvelteFlowProvider } from '@xyflow/svelte';
+	import { SvelteFlowProvider } from '@xyflow/svelte';
 	import '@xyflow/svelte/dist/style.css';
-
 
 	import DnDProvider from '$lib/components/DnDProvider.svelte';
 	import NodeEditor from '$lib/components/NodeEditor.svelte';
+	import { backendState, dataState, connectToBackend } from '$lib/backend-service.svelte';
 
-    let board_name = page.params.board_name;
+	let boardName = page.params.board_name;
 	onMount(async () => {
-		await connectToSpacetime(board_name);
+		if (backendState.connected == false) {
+			await connectToBackend(boardName);
+		}
 	});
 
-    let showBoardInterface = $derived(
-        spacetimeState.connected && spacetimeState.identity && spacetimeState.user_name
-    );
+	let showBoardInterface = $derived(backendState.connected);
 
+	let otherUsers = $derived.by(() => {
+		console.log("derive dataState.users")
+		return Array.from(dataState.users.values()).map(user => user.name + "(connected=" + user.online + ")").join(', ')
+	})
 </script>
 
-
 {#if showBoardInterface}
-<p>
-	you are connected as {spacetimeState.user_name}
-</p>
+	<p>
+		you are connected as {backendState.userName}.
+	</p>
+	<p>
+		Other users are: {otherUsers}
+	</p>
 
-<SvelteFlowProvider>
-	<DnDProvider>
-		<NodeEditor />
-	</DnDProvider>
-</SvelteFlowProvider>
-
+	<SvelteFlowProvider>
+		<DnDProvider>
+			<NodeEditor />
+		</DnDProvider>
+	</SvelteFlowProvider>
 {:else}
-<h1>
-	Welcome in board "{board_name}"
-</h1>
-		<UserSetup />
-	{/if}
+	<UserSetup {boardName} />
+{/if}

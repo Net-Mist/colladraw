@@ -73,7 +73,6 @@
           bitsandbytes
         ]
       );
-      # spacetimedb_110 = pkgs.callPackage ./spacetime.nix { };
     in
     {
       # for `nix fmt`
@@ -88,8 +87,6 @@
         packages = [
           rust_toolchain
           pkgs.just
-          # spacetimedb_110
-          pkgs.spacetimedb # 1.1.2
           pkgs.pnpm
           pythonWithPackages
         ];

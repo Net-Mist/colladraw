@@ -1,25 +1,15 @@
-alias s := start-db
-alias p := publish
-alias g := generate
-alias d := start-dev-website
-alias r := runner
 alias b := start-backend
+alias d := start-dev-website
+alias g := generate
+alias r := runner
 alias a := api_gen
-
-# Start the spacetime database
-start-db:
-    spacetime start --data-dir spacetime_data
-
-# Publish the server code to the DB
-publish:
-    spacetime publish --project-path server quickstart-chat
 
 # Generate the client code bindings
 generate:
     spacetime generate --lang typescript --out-dir front/src/lib/module_bindings --project-path server
 
 start-backend:
-    python -m back.app
+    cd back_rs && cargo run --release
 
 start-dev-website:
     cd front && pnpm run dev --open

@@ -8,7 +8,6 @@
 		useSvelteFlow,
 		type EdgeTypes,
 		type Connection,
-		type Edge,
 		type OnBeforeConnect
 	} from '@xyflow/svelte';
 
@@ -26,9 +25,10 @@
 	import ConnectionLine from '$lib/components/edges/ConnectionLine.svelte';
 	import ColoredEdge from './edges/ColoredEdge.svelte';
 	import { get_source_dtype, get_dtypes, get_source_color } from '$lib/handle_id';
-	import { dataState, spacetimeState } from '$lib/spacetime-service.svelte';
+	import { createNewEdge, createNewNode, dataState, type Node, type Edge, moveNode, deleteNode } from '$lib/backend-service.svelte';
 	import { nodeTypeToInOut } from '$lib/processing_nodes';
 	import ImageResultNode from './nodes/ImageResultNode.svelte';
+
 	const nodeTypes = {
 		prompt: PromptNode,
 		image: ImageNode,
@@ -110,75 +110,34 @@
 
 		let newNode = {
 			id: `${type.current}=${crypto.randomUUID()}`,
-			type: type.current,
-			position,
-			data: {},
-			origin: [0.5, 0.0]
+			nodeType: type.current,
+			positionX: position.x,
+			positionY: position.y,
+			computationInProgress: false,
+			dataFrozen: false,
+			dataComputed: '',
+			dataType: ''
 		} satisfies Node;
 		if (type.current === 'image') {
-			newNode.data = {
-				type: 'image',
-				frozen: false,
-				computed: ''
-			};
+			newNode.dataType = 'image';
 		} else if (type.current === 'prompt') {
-			newNode.data = {
-				type: 'text',
-				frozen: false,
-				computed: ''
-			};
+			newNode.dataType = 'text';
 		} else if (type.current === 'videogen4') {
-			newNode.data = {
-				type: 'video',
-				frozen: false,
-				computed: ''
-			};
+			newNode.dataType = 'video';
 		} else if (type.current === 'flux_kontext') {
-			newNode.data = {
-				type: 'generic_processing',
-				frozen: false,
-				computed: '',
-			};
+			newNode.dataType = 'generic_processing';
 		} else if (type.current === 'fake_kontext') {
-			newNode.data = {
-				type: 'generic_processing',
-				frozen: false,
-				computed: '',
-			};
+			newNode.dataType = 'generic_processing';
 		} else if (type.current === 'aura_sr') {
-			newNode.data = {
-				type: 'generic_processing',
-				frozen: false,
-				computed: '',
-			};
+			newNode.dataType = 'generic_processing';
 		} else if (type.current === 'hypir') {
-			newNode.data = {
-				type: 'generic_processing',
-				frozen: false,
-				computed: '',
-			};
+			newNode.dataType = 'generic_processing';
 		} else {
 			console.error('Unknown node type:', type.current);
 			return;
 		}
 
-		// Optimistic update of the nodes state
-		nodes = [...nodes, newNode];
-
-		console.log('Creating new node:', newNode);
-
-		// call the spacetimedb reducer to register the node creation
-		spacetimeState.dbConnection?.reducers.createNode({
-			id: newNode.id,
-			boardId: spacetimeState.boardId,
-			computationInProgress: false,
-			nodeType: newNode.type,
-			positionX: newNode.position.x,
-			positionY: newNode.position.y,
-			dataFrozen: newNode.data.frozen,
-			dataComputed: newNode.data.computed,
-			dataType: newNode.data.type
-		});
+		createNewNode(newNode);
 	};
 
 	const onBeforeConnect: (connection: Connection) => void | boolean | Edge = (connection) => {
@@ -222,24 +181,9 @@
 			target: connection.target,
 			sourceHandle: sourceHandle,
 			targetHandle: targetHandle,
-			style: 'stroke: ' + color,
-			data: {
-				label: `${sourceHandle} -> ${targetHandle}`
-			}
+			dataLabel: `${sourceHandle} -> ${targetHandle}`
 		} satisfies Edge;
-		console.log('Creating edge:', edge);
-
-		// the optimisitic update of the edges state is automatic
-		spacetimeState.dbConnection?.reducers.createEdge({
-			id: edge.id,
-			source: edge.source,
-			target: edge.target,
-			sourceHandle: edge.sourceHandle,
-			targetHandle: edge.targetHandle,
-			style: edge.style,
-			dataLabel: edge.data.label,
-			boardId: spacetimeState.boardId
-		});
+		createNewEdge(edge);
 		return edge;
 	};
 
@@ -247,14 +191,12 @@
 		console.log('onDelete', nodes, edges);
 		nodes.forEach((node) => {
 			console.log('Deleting node:', node);
-			spacetimeState.dbConnection?.reducers.deleteNode(node.id);
+			deleteNode(node.id);
 		});
 	};
 
 	const onNodeDrag = ({ event, node, targetNode }) => {
-		console.log('onNodeDrag', event, node, targetNode);
-		console.log('onNodeDrag', targetNode.id);
-		spacetimeState.dbConnection?.reducers.moveNode(
+		moveNode(
 			targetNode.id,
 			targetNode.position.x,
 			targetNode.position.y
