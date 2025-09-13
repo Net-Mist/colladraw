@@ -1,15 +1,10 @@
 alias b := start-backend
 alias d := start-dev-website
-alias g := generate
 alias r := runner
 alias a := api_gen
 
-# Generate the client code bindings
-generate:
-    spacetime generate --lang typescript --out-dir front/src/lib/module_bindings --project-path server
-
 start-backend:
-    cd back_rs && cargo run --release
+    cd back && cargo run --release
 
 start-dev-website:
     cd front && pnpm run dev --open
